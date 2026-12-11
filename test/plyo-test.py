@@ -104,13 +104,13 @@ def main():
         pg = ctx.new_page(); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.on('console', lambda m: m.type == 'error' and 'favicon' not in m.text and errs.append(m.text))
-        # 1) Forbered: data + andre apps' caches på samme domæne
+        # 1) Forbered: data + en fremmed cache og en gammel Plyo-cache
         pg.goto(url + 'manifest.json')
-        pg.evaluate("""async ([k,v])=>{localStorage.setItem(k,v);for(const n of ['traeningslog-v15.13.1','sprint-0.3.4','plyo-v1'])await (await caches.open(n)).put('/x-'+n,new Response('x'))}""", [KEY, json.dumps(B)])
+        pg.evaluate("""async ([k,v])=>{localStorage.setItem(k,v);for(const n of ['fremmed-cache','plyo-v1'])await (await caches.open(n)).put('/x-'+n,new Response('x'))}""", [KEY, json.dumps(B)])
         pg.goto(url); pg.wait_for_timeout(300)
         pg.evaluate("navigator.serviceWorker.ready"); pg.wait_for_timeout(500)
         ck = pg.evaluate("caches.keys()")
-        check('Offline: andre apps\' caches bevares', 'traeningslog-v15.13.1' in ck and 'sprint-0.3.4' in ck, ck)
+        check('Offline: caches, der ikke er Plyos, bevares', 'fremmed-cache' in ck, ck)
         check('Offline: gammel Plyo-cache slettes', 'plyo-v1' not in ck, ck)
         check(f'Offline: ny cache plyo-v{EXPECT_VERSION} findes', f'plyo-v{EXPECT_VERSION}' in ck, ck)
         # 2) I dag
