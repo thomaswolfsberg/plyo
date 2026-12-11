@@ -1,5 +1,5 @@
 // Offline-cache for Plyo. Hæv VERSION når filerne ændres, så telefonen henter den nye udgave.
-const VERSION = 'plyo-v1.1.0';
+const VERSION = 'plyo-v1.1.1';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

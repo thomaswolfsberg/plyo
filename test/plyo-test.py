@@ -11,7 +11,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 APP = Path(__file__).resolve().parent.parent
-EXPECT_VERSION = '1.1.0'
+EXPECT_VERSION = '1.1.1'
 KEY = 'plyo.v1'
 # Uafhængig kopi af øvelseskataloget (id: kropsdel, pr. ben, mål). Skal holdes i takt med appen.
 DEF = {'cmj': ('ben', 0, 'height'), 'pogo': ('ben', 0, None), 'lat': ('ben', 0, None), 'box': ('ben', 0, 'height'),
@@ -94,6 +94,14 @@ def main():
     B.setdefault('custom', []); B['draft'] = None
     E = expected(B)
     print(f'Data: {"backup " + sys.argv[1] if len(sys.argv) > 1 else "indbygget testsæt"} · {len(B["sessions"])} sessioner\n')
+    # Ikoner: findes og har de størrelser, manifest.json angiver; apple-touch-icon skal være 180x180
+    from PIL import Image
+    man = json.load(open(APP / 'manifest.json'))
+    for ic in man['icons']:
+        w = int(ic['sizes'].split('x')[0]); sz = Image.open(APP / ic['src']).size
+        check(f'Ikon {ic["src"]} er {ic["sizes"]}', sz == (w, w), sz)
+    sz = Image.open(APP / 'apple-touch-icon.png').size
+    check('Ikon apple-touch-icon.png er 180x180', sz == (180, 180), sz)
     srv, url = serve()
     with sync_playwright() as p:
         br = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
