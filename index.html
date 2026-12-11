@@ -96,6 +96,7 @@ td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 <script>
 {
 const KEY='plyo.v1';
+const APPVER='1.1.0';
 const LEVELS={begynder:[80,100],oevet:[100,120],erfaren:[120,140]};
 const LVLNAME={begynder:'Begynder',oevet:'Øvet',erfaren:'Erfaren'};
 const UNIT={height:'cm højde',distance:'cm længde'};
@@ -105,7 +106,8 @@ const DEF_EX=[
  ['skater','Skater jump','ben',2,'distance',1],['hurdle','Hækkehop','ben',2,'height',0],['depth','Depth jump','ben',3,'height',0],
  ['bound','Bounding','ben',3,'distance',0],['slhop','Etbens-hop','ben',3,'distance',1],
  ['mbchest','Medicinbold brystkast','overkrop',1,'distance',0],['mbslam','Medicinbold slam','overkrop',1,null,0],['pushup','Plyo armstrække','overkrop',2,null,0]
-].map(([id,name,cat,lvl,metric,side])=>({id,name,cat,lvl,metric,side:!!side}));
+].map(([id,name,cat,lvl,metric,side])=>({id,name,cat,lvl,metric,side:!!side,drop:id==='depth'}));
+const unitOf=e=>e.drop?'cm springhøjde':UNIT[e.metric];
 
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -134,9 +136,12 @@ save();
 const allEx=()=>DEF_EX.concat(S.custom);
 const exById=id=>allEx().find(e=>e.id===id)||{id,name:'Ukendt øvelse',cat:'ben',lvl:1,metric:null,side:false};
 const itemContacts=it=>{const e=exById(it.ex);return it.sets.reduce((a,s)=>a+(+s.r||0),0)*(e.side?2:1)};
-const contacts=s=>s.items.reduce((a,it)=>a+itemContacts(it),0);
+const isUpper=it=>exById(it.ex).cat==='overkrop';
+const contacts=s=>s.items.reduce((a,it)=>a+(isUpper(it)?0:itemContacts(it)),0);
+const upper=s=>s.items.reduce((a,it)=>a+(isUpper(it)?itemContacts(it):0),0);
+const upTxt=n=>n?` + ${n} overkrop`:'';
 const sorted=()=>S.sessions.slice().sort((a,b)=>b.date.localeCompare(a.date));
-const weekTotals=n=>{const m=monday(today());return Array.from({length:n},(_,i)=>{const start=addDays(m,-7*(n-1-i)),end=addDays(start,7);const ss=S.sessions.filter(s=>s.date>=start&&s.date<end);return{start,c:ss.reduce((a,s)=>a+contacts(s),0),n:ss.length}})};
+const weekTotals=n=>{const m=monday(today());return Array.from({length:n},(_,i)=>{const start=addDays(m,-7*(n-1-i)),end=addDays(start,7);const ss=S.sessions.filter(s=>s.date>=start&&s.date<end);return{start,c:ss.reduce((a,s)=>a+contacts(s),0),u:ss.reduce((a,s)=>a+upper(s),0),n:ss.length}})};
 function prs(){const best={};for(const s of S.sessions)for(const it of s.items){const e=exById(it.ex);if(!e.metric)continue;for(const st of it.sets){const v=parseFloat(st.v);if(!(v>0))continue;if(!best[e.id]||v>best[e.id].v)best[e.id]={v,date:s.date,e}}}return Object.values(best).sort((a,b)=>b.date.localeCompare(a.date))}
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2200)}
 
@@ -149,11 +154,11 @@ function vIdag(){
   const [lo,hi]=LEVELS[S.level],wk=weekTotals(6),cur=wk[5],last=sorted()[0];
   const lastC=last?contacts(last):0,pct=Math.min(100,lastC/(hi*1.2)*100);
   return `${S.sessions.some(s=>s.sample)?`<div class="note">Appen er fyldt med eksempeldata, så du kan se hvordan den virker. <button class="sm" data-act="clearSample">Fjern eksempler</button></div>`:''}
-  <div class="row" style="margin-bottom:14px"><h1>Plyo</h1><span class="sp"></span><span class="mute">${LVLNAME[S.level]} · ${lo}–${hi} kontakter/session</span></div>
+  <div class="row" style="margin-bottom:14px"><h1>Plyo</h1><span class="sp"></span><span class="mute">${LVLNAME[S.level]} · ${lo}–${hi} fodkontakter/session</span></div>
   <div class="card hero">
     <div class="mute">Fodkontakter denne uge · ${cur.n} ${cur.n===1?'session':'sessioner'}</div>
-    <div class="num big">${cur.c}</div>
-    ${last?`<div class="mute">Seneste session ${fmtDate(last.date)}: <b style="color:var(--volt)">${lastC}</b> kontakter${last.rpe?` · RPE ${last.rpe}`:''}</div>
+    <div class="num big">${cur.c}</div>${cur.u?`<div class="mute">Overkrop denne uge: ${cur.u} kontakter</div>`:''}
+    ${last?`<div class="mute">Seneste session ${fmtDate(last.date)}: <b style="color:var(--volt)">${lastC}</b> fodkontakter${upTxt(upper(last))}${last.rpe?` · RPE ${last.rpe}`:''}</div>
     <div class="meter" title="Seneste session mod målet"><i style="width:${pct}%"></i><b style="left:${lo/(hi*1.2)*100}%"></b><b style="left:${hi/(hi*1.2)*100}%"></b></div>
     <div class="mute">Stregerne markerer dit mål på ${lo}–${hi}</div>`:'<div class="mute">Ingen sessioner endnu</div>'}
   </div>
@@ -165,8 +170,8 @@ function vIdag(){
 function vHistorik(){
   const ss=sorted();
   if(!ss.length)return `<h1>Historik</h1><div class="empty">Ingen sessioner endnu.<br><br><button class="pri" data-act="start">Start din første</button></div>`;
-  return `<h1>Historik</h1><p class="mute">${ss.length} sessioner · ${ss.reduce((a,s)=>a+contacts(s),0)} kontakter i alt</p>`+ss.map(s=>`<details class="card"><summary><b>${fmtDate(s.date)}</b><span class="sp"></span><span class="num" style="font-size:22px">${contacts(s)}</span><span class="mute">kontakter</span></summary>
-    <table style="margin-top:10px">${s.items.map(it=>{const e=exById(it.ex);return `<tr><td>${esc(e.name)}${e.side?' <span class="mute">(pr. ben)</span>':''}<div class="mute">${it.sets.map(x=>x.r+(x.v?` @ ${esc(x.v)}`:'')).join(' · ')}</div></td><td class="r">${itemContacts(it)}</td></tr>`}).join('')}</table>
+  return `<h1>Historik</h1><p class="mute">${ss.length} sessioner · ${ss.reduce((a,s)=>a+contacts(s),0)} fodkontakter i alt${upTxt(ss.reduce((a,s)=>a+upper(s),0))}</p>`+ss.map(s=>`<details class="card"><summary><b>${fmtDate(s.date)}</b><span class="sp"></span><span class="num" style="font-size:22px">${contacts(s)}</span><span class="mute">fodkontakter${upTxt(upper(s))}</span></summary>
+    <table style="margin-top:10px">${s.items.map(it=>{const e=exById(it.ex);return `<tr><td>${esc(e.name)}${e.side?' <span class="mute">(pr. ben)</span>':''}<div class="mute">${it.sets.map(x=>x.r+(x.d?` fra ${esc(x.d)} cm`:'')+(x.v?` @ ${esc(x.v)}`:'')).join(' · ')}</div></td><td class="r">${itemContacts(it)}</td></tr>`}).join('')}</table>
     ${s.rpe||s.note?`<p class="mute">${s.rpe?`RPE ${s.rpe}`:''}${s.rpe&&s.note?' · ':''}${esc(s.note)}</p>`:''}
     <div class="row" style="margin-top:8px"><button class="sm" data-act="edit" data-id="${s.id}">Redigér</button><button class="sm" data-act="dup" data-id="${s.id}">Gentag</button><span class="sp"></span><button class="sm ghost danger" data-act="del" data-id="${s.id}" data-confirm>Slet</button></div></details>`).join('');
 }
@@ -177,9 +182,9 @@ function vFremgang(){
   const tw=wk[11].c,pw=wk[10].c,jump=pw?Math.round((tw-pw)/pw*100):0;
   return `<h1>Fremgang</h1>
   <h2>Ugentlige fodkontakter, 12 uger</h2><div class="card">${barsHTML(wk)}
-  <p class="mute" style="margin-bottom:0">Snit ${avgW}/uge i aktive uger · gennemsnitlig RPE ${avg}</p>
+  <p class="mute" style="margin-bottom:0">Snit ${avgW}/uge i aktive uger · gennemsnitlig RPE ${avg}${wk[11].u?` · overkrop denne uge ${wk[11].u} kontakter`:''}</p>
   ${pw&&jump>15?`<p class="danger" style="margin:8px 0 0;font-size:14px">Denne uge er ${jump}% over sidste uge. Mange øger højst ca. 10–15% om ugen for at skåne sener og led.</p>`:''}</div>
-  <h2>Rekorder</h2>${p.length?`<div class="card"><table><tr><th>Øvelse</th><th class="r">Bedste</th><th class="r">Dato</th></tr>${p.map(x=>`<tr><td>${esc(x.e.name)}<div class="mute">${UNIT[x.e.metric]}</div></td><td class="r"><b>${x.v}</b> cm</td><td class="r mute">${fmtDate(x.date)}</td></tr>`).join('')}</table></div>`:'<div class="empty">Indtast højde eller længde på dine sæt, så dukker rekorderne op her.</div>'}`;
+  <h2>Rekorder</h2>${p.length?`<div class="card"><table><tr><th>Øvelse</th><th class="r">Bedste</th><th class="r">Dato</th></tr>${p.map(x=>`<tr><td>${esc(x.e.name)}<div class="mute">${unitOf(x.e)}</div></td><td class="r"><b>${x.v}</b> cm</td><td class="r mute">${fmtDate(x.date)}</td></tr>`).join('')}</table></div>`:'<div class="empty">Indtast højde eller længde på dine sæt, så dukker rekorderne op her.</div>'}`;
 }
 
 function vMere(){
@@ -191,6 +196,7 @@ function vMere(){
     <form id="exForm"><label for="exName">Navn</label><input id="exName" required maxlength="40" placeholder="F.eks. Trappespring">
     <div class="row"><div class="sp"><label for="exCat">Kropsdel</label><select id="exCat"><option value="ben">Ben</option><option value="overkrop">Overkrop</option></select></div>
     <div class="sp"><label for="exMetric">Mål</label><select id="exMetric"><option value="">Ingen</option><option value="height">Højde (cm)</option><option value="distance">Længde (cm)</option></select></div></div>
+    <label for="exLvl">Intensitet</label><select id="exLvl"><option value="1">Lav</option><option value="2" selected>Mellem</option><option value="3">Høj</option></select>
     <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="exSide" style="width:22px;min-height:22px"> Udføres pr. ben (tæller dobbelt)</label>
     <button class="pri" style="margin-top:10px">Tilføj øvelse</button></form></div>
   <h2>Backup</h2><div class="card"><p class="mute" style="margin-top:0">Data ligger kun i denne browser på denne telefon. Tag en kopi jævnligt og gem den f.eks. i Noter.</p>
@@ -198,7 +204,8 @@ function vMere(){
     <label for="imp">Gendan: indsæt en kopi</label><textarea id="imp" placeholder='{"sessions":[...]}'></textarea>
     <div class="row" style="margin-top:8px"><button data-act="import" data-confirm>Erstat med indsat data</button></div></div>
   <h2>Læg på hjemmeskærmen</h2><div class="card mute">iPhone: Safari → Del → Føj til hjemmeskærm.<br>Android: Chrome → menu ⋮ → Føj til startskærm.</div>
-  <div style="margin-top:20px"><button class="ghost danger" data-act="wipe" data-confirm>Slet alle data</button></div>`;
+  <div style="margin-top:20px"><button class="ghost danger" data-act="wipe" data-confirm>Slet alle data</button></div>
+  <p class="mute" style="margin-top:20px">Version ${APPVER}</p>`;
 }
 
 function render(){
@@ -210,22 +217,22 @@ function render(){
 function renderSheet(){
   if(!A||!A.open){sheet.innerHTML='';document.body.style.overflow='';return}
   document.body.style.overflow='hidden';
-  const [lo,hi]=LEVELS[S.level],tot=contacts(A);
+  const [lo,hi]=LEVELS[S.level],tot=contacts(A),totU=upper(A);
   if(pickOpen){
     const grp=c=>allEx().filter(e=>e.cat===c).map(e=>`<button class="pick" data-act="add" data-id="${e.id}"><span class="sp">${esc(e.name)}${e.side?' <span class="mute">pr. ben</span>':''}</span><span class="dots">${[1,2,3].map(i=>i<=e.lvl?'<b>●</b>':'○').join('')}</span></button>`).join('');
     sheet.innerHTML=`<div class="sheet"><main><div class="top row"><h2 style="margin:0">Vælg øvelse</h2><span class="sp"></span><button data-act="closePick">Tilbage</button></div>
     <p class="mute">Prikker = intensitet (lav, mellem, høj)</p><h2>Ben</h2>${grp('ben')}<h2>Overkrop</h2>${grp('overkrop')}</main></div>`;return;
   }
   sheet.innerHTML=`<div class="sheet"><main>
-  <div class="top"><div class="row"><button class="ghost" data-act="close">Luk</button><span class="sp"></span><span class="num" style="font-size:28px">${tot}</span><span class="mute">/ ${lo}–${hi}</span><span class="sp"></span><button class="pri" data-act="saveS">Gem</button></div>
+  <div class="top"><div class="row"><button class="ghost" data-act="close">Luk</button><span class="sp"></span><span class="num" style="font-size:28px">${tot}</span><span class="mute">/ ${lo}–${hi}${totU?`<br>+ ${totU} overkrop`:''}</span><span class="sp"></span><button class="pri" data-act="saveS">Gem</button></div>
   <div class="meter" style="background:var(--line);margin-bottom:0"><i style="width:${Math.min(100,tot/(hi*1.2)*100)}%"></i><b style="left:${lo/(hi*1.2)*100}%;background:var(--ink)"></b><b style="left:${hi/(hi*1.2)*100}%;background:var(--ink)"></b></div></div>
   <label for="sDate">Dato</label><input type="date" id="sDate" value="${A.date}" data-f="date">
   <div style="height:12px"></div>
   ${A.items.length?'':'<div class="empty">Tilføj din første øvelse</div>'}
   ${A.items.map((it,i)=>{const e=exById(it.ex);return `<div class="card"><div class="row"><b class="sp">${esc(e.name)}</b><span class="mute">${itemContacts(it)} kontakter</span><button class="sm ghost danger" data-act="rmItem" data-i="${i}" aria-label="Fjern øvelse">✕</button></div>
-    ${e.side?'<div class="mute">Gentagelser pr. ben</div>':''}
+    ${e.side?'<div class="mute">Gentagelser pr. ben</div>':''}${e.drop?'<div class="mute">Faldhøjde (kasse) og springhøjde i cm</div>':''}
     ${it.sets.map((s,j)=>`<div class="set"><span class="mute">${j+1}</span><div class="step"><button data-act="dec" data-i="${i}" data-j="${j}" aria-label="Færre">−</button><output>${s.r}</output><button data-act="inc" data-i="${i}" data-j="${j}" aria-label="Flere">+</button></div>
-      ${e.metric?`<input inputmode="decimal" placeholder="${UNIT[e.metric]}" value="${esc(s.v)}" data-f="v" data-i="${i}" data-j="${j}" aria-label="${UNIT[e.metric]}">`:'<span></span>'}
+      ${e.drop?`<div class="row" style="gap:6px;flex-wrap:nowrap"><input inputmode="decimal" placeholder="cm fald" value="${esc(s.d)}" data-f="d" data-i="${i}" data-j="${j}" aria-label="Faldhøjde i cm"><input inputmode="decimal" placeholder="cm hop" value="${esc(s.v)}" data-f="v" data-i="${i}" data-j="${j}" aria-label="Springhøjde i cm"></div>`:e.metric?`<input inputmode="decimal" placeholder="${UNIT[e.metric]}" value="${esc(s.v)}" data-f="v" data-i="${i}" data-j="${j}" aria-label="${UNIT[e.metric]}">`:'<span></span>'}
       <button class="sm ghost" data-act="rmSet" data-i="${i}" data-j="${j}" aria-label="Fjern sæt">✕</button></div>`).join('')}
     <button class="sm" style="margin-top:8px" data-act="addSet" data-i="${i}">+ Sæt</button></div>`}).join('')}
   <button class="wide" data-act="openPick">+ Tilføj øvelse</button>
@@ -257,7 +264,7 @@ document.addEventListener('click',ev=>{
     case 'inc':A.items[i].sets[j].r++;persistDraft();renderSheet();break;
     case 'dec':A.items[i].sets[j].r=Math.max(1,A.items[i].sets[j].r-1);persistDraft();renderSheet();break;
     case 'rpe':A.rpe=A.rpe===+b.dataset.v?null:+b.dataset.v;persistDraft();renderSheet();break;
-    case 'saveS':{if(!A.items.length){toast('Tilføj mindst én øvelse');break}const s={id:A.id,date:A.date||today(),items:A.items,rpe:A.rpe,note:A.note};S.sessions=S.sessions.filter(x=>x.id!==s.id).concat(s);A=null;S.draft=null;save();view='idag';render();toast(`Gemt: ${contacts(s)} kontakter`);break}
+    case 'saveS':{if(!A.items.length){toast('Tilføj mindst én øvelse');break}const s={id:A.id,date:A.date||today(),items:A.items,rpe:A.rpe,note:A.note};S.sessions=S.sessions.filter(x=>x.id!==s.id).concat(s);A=null;S.draft=null;save();view='idag';render();toast(`Gemt: ${contacts(s)} fodkontakter${upTxt(upper(s))}`);break}
     case 'discard':A=null;S.draft=null;save();render();break;
     case 'edit':{const s=S.sessions.find(x=>x.id===id);openSession(JSON.parse(JSON.stringify({...s,sample:undefined})));break}
     case 'dup':{const s=S.sessions.find(x=>x.id===id);openSession({id:uid(),date:today(),items:s.items.map(it=>({ex:it.ex,sets:it.sets.map(x=>({r:x.r,v:''}))})),rpe:null,note:''});break}
@@ -273,14 +280,14 @@ document.addEventListener('click',ev=>{
 });
 document.addEventListener('input',ev=>{
   const el=ev.target,f=el.dataset.f;if(!f||!A)return;
-  if(f==='v')A.items[+el.dataset.i].sets[+el.dataset.j].v=el.value.replace(',','.');
+  if(f==='v'||f==='d')A.items[+el.dataset.i].sets[+el.dataset.j][f]=el.value.replace(',','.');
   else A[f]=el.value;
   persistDraft();
 });
 document.addEventListener('submit',ev=>{
   if(ev.target.id!=='exForm')return;ev.preventDefault();
   const name=document.getElementById('exName').value.trim();if(!name)return;
-  S.custom.push({id:'c'+uid(),name,cat:document.getElementById('exCat').value,lvl:2,metric:document.getElementById('exMetric').value||null,side:document.getElementById('exSide').checked});
+  S.custom.push({id:'c'+uid(),name,cat:document.getElementById('exCat').value,lvl:+document.getElementById('exLvl').value,metric:document.getElementById('exMetric').value||null,side:document.getElementById('exSide').checked});
   save();render();toast('Øvelse tilføjet');
 });
 render();
