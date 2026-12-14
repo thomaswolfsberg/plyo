@@ -96,7 +96,7 @@ td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 <script>
 {
 const KEY='plyo.v1';
-const APPVER='1.1.1';
+const APPVER='1.1.2';
 const LEVELS={begynder:[80,100],oevet:[100,120],erfaren:[120,140]};
 const LVLNAME={begynder:'Begynder',oevet:'Øvet',erfaren:'Erfaren'};
 const UNIT={height:'cm højde',distance:'cm længde'};
@@ -134,6 +134,7 @@ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('
 save();
 
 const allEx=()=>DEF_EX.concat(S.custom);
+const shownCustom=()=>S.custom.filter(e=>!e.hidden);
 const exById=id=>allEx().find(e=>e.id===id)||{id,name:'Ukendt øvelse',cat:'ben',lvl:1,metric:null,side:false};
 const itemContacts=it=>{const e=exById(it.ex);return it.sets.reduce((a,s)=>a+(+s.r||0),0)*(e.side?2:1)};
 const isUpper=it=>exById(it.ex).cat==='overkrop';
@@ -192,7 +193,7 @@ function vMere(){
   <h2>Dit niveau</h2><div class="card"><div class="chips">${Object.keys(LEVELS).map(k=>`<button aria-pressed="${S.level===k}" data-act="level" data-v="${k}">${LVLNAME[k]}</button>`).join('')}</div>
   <p class="mute" style="margin-bottom:0">Sætter målet for fodkontakter pr. session (${LEVELS[S.level].join('–')}). Det er en tommelfingerregel; lyt til kroppen og hold 48 timers pause mellem hårde sessioner.</p></div>
   <h2>Egne øvelser</h2><div class="card">
-    ${S.custom.map(e=>`<div class="row" style="padding:4px 0"><span class="sp">${esc(e.name)} <span class="mute">${e.cat}${e.metric?' · '+UNIT[e.metric]:''}${e.side?' · pr. ben':''}</span></span><button class="sm ghost danger" data-act="delEx" data-id="${e.id}" data-confirm>Slet</button></div>`).join('')}
+    ${shownCustom().map(e=>`<div class="row" style="padding:4px 0"><span class="sp">${esc(e.name)} <span class="mute">${e.cat}${e.metric?' · '+UNIT[e.metric]:''}${e.side?' · pr. ben':''}</span></span><button class="sm ghost danger" data-act="delEx" data-id="${e.id}" data-confirm>Slet</button></div>`).join('')}
     <form id="exForm"><label for="exName">Navn</label><input id="exName" required maxlength="40" placeholder="F.eks. Trappespring">
     <div class="row"><div class="sp"><label for="exCat">Kropsdel</label><select id="exCat"><option value="ben">Ben</option><option value="overkrop">Overkrop</option></select></div>
     <div class="sp"><label for="exMetric">Mål</label><select id="exMetric"><option value="">Ingen</option><option value="height">Højde (cm)</option><option value="distance">Længde (cm)</option></select></div></div>
@@ -219,7 +220,7 @@ function renderSheet(){
   document.body.style.overflow='hidden';
   const [lo,hi]=LEVELS[S.level],tot=contacts(A),totU=upper(A);
   if(pickOpen){
-    const grp=c=>allEx().filter(e=>e.cat===c).map(e=>`<button class="pick" data-act="add" data-id="${e.id}"><span class="sp">${esc(e.name)}${e.side?' <span class="mute">pr. ben</span>':''}</span><span class="dots">${[1,2,3].map(i=>i<=e.lvl?'<b>●</b>':'○').join('')}</span></button>`).join('');
+    const grp=c=>DEF_EX.concat(shownCustom()).filter(e=>e.cat===c).map(e=>`<button class="pick" data-act="add" data-id="${e.id}"><span class="sp">${esc(e.name)}${e.side?' <span class="mute">pr. ben</span>':''}</span><span class="dots">${[1,2,3].map(i=>i<=e.lvl?'<b>●</b>':'○').join('')}</span></button>`).join('');
     sheet.innerHTML=`<div class="sheet"><main><div class="top row"><h2 style="margin:0">Vælg øvelse</h2><span class="sp"></span><button data-act="closePick">Tilbage</button></div>
     <p class="mute">Prikker = intensitet (lav, mellem, høj)</p><h2>Ben</h2>${grp('ben')}<h2>Overkrop</h2>${grp('overkrop')}</main></div>`;return;
   }
@@ -243,7 +244,7 @@ function renderSheet(){
 }
 
 const persistDraft=()=>{S.draft=A;save()};
-function openSession(s){A=s;A.open=true;pickOpen=false;persistDraft();render()}
+function openSession(s){if(A){A.open=true;pickOpen=false;render();toast('Du har en igangværende session – gem eller kassér den først');return}A=s;A.open=true;pickOpen=false;persistDraft();render()}
 
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b)return;
@@ -271,7 +272,7 @@ document.addEventListener('click',ev=>{
     case 'del':S.sessions=S.sessions.filter(x=>x.id!==id);save();render();toast('Session slettet');break;
     case 'clearSample':S.sessions=S.sessions.filter(x=>!x.sample);save();render();break;
     case 'level':S.level=b.dataset.v;save();render();break;
-    case 'delEx':S.custom=S.custom.filter(e=>e.id!==id);save();render();break;
+    case 'delEx':{const used=S.sessions.concat(A?[A]:[]).some(s=>s.items.some(it=>it.ex===id));if(used)S.custom.forEach(e=>{if(e.id===id)e.hidden=true});else S.custom=S.custom.filter(e=>e.id!==id);save();render();break}
     case 'copy':{const t=JSON.stringify({...S,draft:null});navigator.clipboard.writeText(t).then(()=>toast('Kopieret – indsæt den i Noter eller en mail')).catch(()=>{const ta=document.getElementById('imp');ta.value=t;ta.select();toast('Markeret i feltet – kopiér manuelt')});break}
     case 'download':{try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({...S,draft:null})],{type:'application/json'}));a.download=`plyo-backup-${today()}.json`;document.body.appendChild(a);a.click();a.remove();toast('Hentes, hvis browseren tillader det')}catch(e){toast('Brug Kopiér data i stedet')}break}
     case 'import':{try{const d=JSON.parse(document.getElementById('imp').value);if(!Array.isArray(d.sessions))throw 0;S={sessions:d.sessions,custom:d.custom||[],level:LEVELS[d.level]?d.level:'begynder',draft:null};A=null;save();render();toast(`Gendannet ${S.sessions.length} sessioner`)}catch(e){toast('Kunne ikke læse den indsatte tekst')}break}

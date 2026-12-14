@@ -11,7 +11,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 APP = Path(__file__).resolve().parent.parent
-EXPECT_VERSION = '1.1.1'
+EXPECT_VERSION = '1.1.2'
 KEY = 'plyo.v1'
 # Uafhængig kopi af øvelseskataloget (id: kropsdel, pr. ben, mål). Skal holdes i takt med appen.
 DEF = {'cmj': ('ben', 0, 'height'), 'pogo': ('ben', 0, None), 'lat': ('ben', 0, None), 'box': ('ben', 0, 'height'),
@@ -163,9 +163,31 @@ def main():
         check('Egen øvelse: intensitet Høj gemmes som 3', bool(c) and c[0]['lvl'] == 3, c)
         old = [x for x in st['custom'] if x['id'] in ('c1', 'c2')]
         if not sys.argv[1:]: check('Eksisterende egne øvelser uændrede', old == fixture()['custom'], old)
+        # 5b) Slet egen øvelse: brugt i en session → skjules og beholder kropsdel; ikke brugt → fjernes helt
+        usedc = [c for c in B['custom'] if c['cat'] == 'overkrop' and any(it['ex'] == c['id'] for s in B['sessions'] for it in s['items'])]
+        if usedc:
+            c0 = usedc[0]
+            row = pg.locator('main .row', has_text=c0['name']).first
+            row.locator('[data-act=delEx]').click(); row.locator('[data-act=delEx]').click()
+            st = json.loads(pg.evaluate(f"localStorage.getItem('{KEY}')"))
+            kept = [x for x in st['custom'] if x['id'] == c0['id']]
+            check('Slet brugt egen overkropsøvelse: beholdes skjult med kropsdel overkrop', len(kept) == 1 and kept[0].get('hidden') is True and kept[0]['cat'] == 'overkrop', kept)
+            check('Slet brugt egen øvelse: vises ikke længere under Egne øvelser', pg.locator('main .row', has_text=c0['name']).count() == 0)
+            pg.click('nav [data-go=historik]')
+            top = pg.locator('main p.mute').first.inner_text()
+            check('Slet brugt egen overkropsøvelse: fodkontakter og overkrop i alt uændrede', f'{fmt(E["all_f"])} fodkontakter i alt' in top and (not E['all_u'] or f'+ {fmt(E["all_u"])} overkrop' in top), top)
+            check('Slet brugt egen øvelse: navnet vises stadig i Historik', pg.locator('main', has_text=c0['name']).count() == 1 and 'Ukendt øvelse' not in pg.locator('main').text_content())
+            pg.click('nav [data-go=mere]')
+        else: print('       (springes over: ingen egen overkropsøvelse brugt i data)')
+        row = pg.locator('main .row', has_text='Testspring').first
+        row.locator('[data-act=delEx]').click(); row.locator('[data-act=delEx]').click()
+        st = json.loads(pg.evaluate(f"localStorage.getItem('{KEY}')"))
+        check('Slet ubrugt egen øvelse: fjernes helt', not [x for x in st['custom'] if x['name'] == 'Testspring'], st['custom'])
         # 6) Depth jump med faldhøjde og springhøjde
         pg.click('nav [data-go=idag]'); pg.click('[data-act=start],[data-act=resume]')
-        pg.click('[data-act=openPick]'); pg.click('[data-act=add][data-id=depth]')
+        pg.click('[data-act=openPick]')
+        if usedc: check('Vælg øvelse: skjult egen øvelse står ikke på listen', pg.locator('.sheet', has_text=usedc[0]['name']).count() == 0)
+        pg.click('[data-act=add][data-id=depth]')
         pg.fill('[data-f=d][data-j="0"]', '40'); pg.fill('[data-f=v][data-j="0"]', '35,5')
         pg.click('[data-act=openPick]'); pg.click('[data-act=add][data-id=mbslam]')
         top = pg.locator('.sheet .top').inner_text()
@@ -189,6 +211,18 @@ def main():
         check('Historik: viser "fra 40 cm @ 35.5"', pg.locator('text=fra 40 cm @ 35.5').count() >= 1)
         pg.click('nav [data-go=fremgang]')
         check('Fremgang: depth jump-rekord står som springhøjde', 'cm springhøjde' in pg.locator('main').inner_text())
+        # 6b) Igangværende kladde overskrives ikke af Gentag eller Redigér
+        dk = pg.evaluate(f"localStorage.getItem('{KEY}')"); d0 = json.loads(dk)['draft']
+        check('Kladde findes før test af Gentag/Redigér', bool(d0) and bool(d0.get('items')), d0)
+        for act in ['dup', 'edit']:
+            pg.click('nav [data-go=historik]')
+            other = pg.locator('details', has_not_text='fra 40 cm').first
+            other.locator('summary').click(); other.locator(f'[data-act={act}]').click()
+            d1 = json.loads(pg.evaluate(f"localStorage.getItem('{KEY}')"))['draft']
+            same = d1 and d1['id'] == d0['id'] and d1['items'] == d0['items'] and d1['date'] == d0['date']
+            check(f'Kladde: {"Gentag" if act == "dup" else "Redigér"} overskriver ikke den igangværende session', bool(same), d1)
+            check(f'Kladde: {"Gentag" if act == "dup" else "Redigér"} åbner den igangværende session med besked', pg.locator('.sheet').count() == 1 and 'gem eller kassér den først' in pg.locator('#toast').inner_text(), pg.locator('#toast').inner_text())
+            pg.click('[data-act=close]')
         for v in ['idag', 'historik', 'fremgang', 'mere']:
             pg.click(f'nav [data-go={v}]'); w = pg.evaluate("document.documentElement.scrollWidth")
             check(f'Telefon 360 px: {v} uden vandret scroll', w <= 360, w)
@@ -199,6 +233,22 @@ def main():
         pg.click('[data-act=import]'); pg.click('[data-act=import]')
         after = json.loads(pg.evaluate(f"localStorage.getItem('{KEY}')"))
         check('Backup: gendan giver samme data', after == before, 'forskel')
+        # 8) Separat side: tom Historik med kladde, og egen øvelse der kun bruges i kladden
+        dr = {'id': 'k1', 'date': iso(TODAY), 'items': [{'ex': 'k2', 'sets': [{'r': 8, 'v': ''}]}], 'rpe': None, 'note': '', 'open': False}
+        E2 = {'sessions': [], 'custom': [{'id': 'k2', 'name': 'Kladdekast', 'cat': 'overkrop', 'lvl': 1, 'metric': None, 'side': False}], 'level': 'begynder', 'draft': dr}
+        pg.evaluate("([k,v])=>localStorage.setItem(k,v)", [KEY, json.dumps(E2)]); pg.reload(); pg.wait_for_timeout(300)
+        pg.click('nav [data-go=historik]'); pg.click('main [data-act=start]')
+        d1 = json.loads(pg.evaluate(f"localStorage.getItem('{KEY}')"))['draft']
+        check('Kladde: Start fra tom Historik overskriver ikke den igangværende session', d1 and d1['id'] == 'k1' and d1['items'] == dr['items'], d1)
+        check('Kladde: Start fra tom Historik åbner den igangværende session med besked', pg.locator('.sheet').count() == 1 and 'gem eller kassér den først' in pg.locator('#toast').inner_text())
+        pg.click('[data-act=close]'); pg.click('nav [data-go=mere]')
+        row = pg.locator('main .row', has_text='Kladdekast').first
+        row.locator('[data-act=delEx]').click(); row.locator('[data-act=delEx]').click()
+        cu = json.loads(pg.evaluate(f"localStorage.getItem('{KEY}')"))['custom']
+        check('Slet egen øvelse, der kun bruges i kladden: beholdes skjult', len(cu) == 1 and cu[0].get('hidden') is True and cu[0]['cat'] == 'overkrop', cu)
+        pg.click('nav [data-go=idag]'); pg.click('[data-act=resume]'); pg.click('[data-act=saveS]')
+        toast = pg.locator('#toast').inner_text()
+        check('Kladde med skjult overkropsøvelse gemmes som overkrop', toast == 'Gemt: 0 fodkontakter + 8 overkrop', toast)
         check('Ingen fejl i konsollen', not errs, errs)
         br.close()
     srv.shutdown()
